@@ -1,0 +1,242 @@
+<div id="cg-blogger-app" style="max-width:1080px;margin:16px auto;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,'Noto Sans TC',sans-serif;">
+  <div style="background:#ffffff;border:1px solid #e5e7eb;border-radius:14px;padding:14px;box-shadow:0 4px 14px rgba(0,0,0,0.06);margin-bottom:14px;text-align:center;">
+    <img src="https://blogger.googleusercontent.com/你的圖片直連網址.jpg" alt="今日特價與商品中心" style="width:100%;max-height:300px;object-fit:cover;border-radius:10px;display:block;margin-bottom:12px;" />
+    <div style="font-size:19px;font-weight:700;color:#111827;margin-bottom:4px;">今日特價與商品中心</div>
+    <div style="font-size:13px;color:#6b7280;margin-bottom:12px;">jQuery + Google Apps Script · 開幕自動載入今日特價 · 搜尋 · 熱門活動</div>
+    <a href="https://script.google.com/macros/s/AKfycbzvQTKNjpvAyFCpInhUAo2blYDRJD_eatPP5S78rNA_D9-pKXkLAfFKqfyffF03uYAr/exec" target="_blank" rel="noopener noreferrer" style="display:inline-block;width:100%;padding:12px 18px;background:#e60023;color:#ffffff;border-radius:8px;font-size:15px;font-weight:700;text-decoration:none;box-sizing:border-box;">獨立視窗開啟完整版</a>
+  </div>
+
+  <div style="background:#ffffff;border:1px solid #e5e7eb;border-radius:12px;padding:12px;margin-bottom:14px;">
+    <form id="cg-search-form" style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;">
+      <input type="text" id="cg-keyword" placeholder="輸入關鍵字（例如：藍牙耳機、貓砂）" style="flex:1 1 200px;height:40px;padding:0 12px;border:1px solid #d1d5db;border-radius:8px;font-size:14px;" />
+      <input type="text" id="cg-subid" placeholder="subId（選填）" style="flex:0 1 110px;height:40px;padding:0 10px;border:1px solid #d1d5db;border-radius:8px;font-size:14px;" />
+      <select id="cg-limit" style="flex:0 0 86px;height:40px;padding:0 8px;border:1px solid #d1d5db;border-radius:8px;font-size:14px;background:#fff;">
+        <option value="5">5 筆</option>
+        <option value="10" selected>10 筆</option>
+      </select>
+      <button type="submit" id="cg-search-btn" style="height:40px;padding:0 16px;background:#e60023;color:#fff;border:none;border-radius:8px;font-weight:600;cursor:pointer;">搜尋</button>
+      <button type="button" id="cg-goldbox-btn" style="height:40px;padding:0 16px;background:#d97706;color:#fff;border:none;border-radius:8px;font-weight:600;cursor:pointer;">今日特價</button>
+      <button type="button" id="cg-events-btn" style="height:40px;padding:0 16px;background:#0f766e;color:#fff;border:none;border-radius:8px;font-weight:600;cursor:pointer;">熱門活動</button>
+    </form>
+  </div>
+
+  <div id="cg-status" style="text-align:center;font-size:13px;color:#6b7280;margin-bottom:10px;">正在載入今日特價...</div>
+  <div id="cg-grid" style="display:grid;grid-template-columns:repeat(auto-fill,minmax(165px,1fr));gap:12px;"></div>
+</div>
+
+<script src="https://code.jquery.com/jquery-3.7.1.min.js"></script>
+<script>
+(function () {
+  var gasExecUrl = 'https://script.google.com/macros/s/AKfycbzvQTKNjpvAyFCpInhUAo2blYDRJD_eatPP5S78rNA_D9-pKXkLAfFKqfyffF03uYAr/exec';
+  var cbSeq = 0;
+
+  function esc(str) {
+    return String(str || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+  }
+
+  function safeUrl(rawUrl, fallback) {
+    var s = String(rawUrl || '').trim();
+    if (!s || !/^https?:\/\//i.test(s)) return fallback || '#';
+    return esc(s);
+  }
+
+  function pickWebUrl(item) {
+    return item.productUrl || item.landingUrl || item.url || gasExecUrl;
+  }
+
+  function fmtPrice(price) {
+    if (price === undefined || price === null || price === '') return '價格依頁面為準';
+    var n = Number(price);
+    return isNaN(n) ? esc(price) : 'NT$ ' + n.toLocaleString('zh-TW');
+  }
+
+  function setStatus(msg) {
+    var el = document.getElementById('cg-status');
+    if (el) el.textContent = msg;
+  }
+
+  function setBusy(busy, msg) {
+    var btns = document.querySelectorAll('#cg-search-btn, #cg-goldbox-btn, #cg-events-btn');
+    for (var i = 0; i < btns.length; i++) btns[i].disabled = !!busy;
+    if (msg) setStatus(msg);
+  }
+
+  function renderProducts(list, title) {
+    setStatus(title);
+    var grid = document.getElementById('cg-grid');
+    if (!grid) return;
+    if (!list || !list.length) {
+      grid.innerHTML = '<div style="grid-column:1/-1;text-align:center;padding:28px;background:#fff;border:1px dashed #d1d5db;border-radius:10px;color:#6b7280;">查無符合條件的商品</div>';
+      return;
+    }
+    var html = '';
+    for (var i = 0; i < list.length; i++) {
+      var item = list[i] || {};
+      var name = esc(item.productName || '未命名商品');
+      var img = safeUrl(item.productImage, '');
+      var url = safeUrl(pickWebUrl(item), gasExecUrl);
+      html +=
+        '<div style="background:#fff;border:1px solid #e5e7eb;border-radius:10px;overflow:hidden;display:flex;flex-direction:column;">' +
+          (img ? '<img src="' + img + '" alt="' + name + '" loading="lazy" style="width:100%;aspect-ratio:1/1;object-fit:cover;display:block;" />' : '') +
+          '<div style="padding:10px;display:flex;flex-direction:column;flex:1;">' +
+            '<div style="font-size:13px;font-weight:600;color:#111827;margin-bottom:6px;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;">' + name + '</div>' +
+            '<div style="font-size:15px;font-weight:700;color:#e60023;margin-top:auto;margin-bottom:8px;">' + fmtPrice(item.productPrice) + '</div>' +
+            '<a href="' + url + '" target="_blank" rel="noopener noreferrer" style="display:block;text-align:center;background:#111827;color:#fff;padding:7px 8px;border-radius:6px;font-size:12px;font-weight:600;text-decoration:none;">開啟商品網頁</a>' +
+          '</div>' +
+        '</div>';
+    }
+    grid.innerHTML = html;
+  }
+
+  function renderEvents(events) {
+    setStatus('共取得 ' + (events ? events.length : 0) + ' 筆熱門活動');
+    var grid = document.getElementById('cg-grid');
+    if (!grid) return;
+    if (!events || !events.length) {
+      grid.innerHTML = '<div style="grid-column:1/-1;text-align:center;padding:28px;background:#fff;border:1px dashed #d1d5db;border-radius:10px;color:#6b7280;">目前沒有可用的熱門活動</div>';
+      return;
+    }
+    var html = '';
+    for (var i = 0; i < events.length; i++) {
+      var ev = events[i] || {};
+      var id = String(ev.eventId || ev.id || '');
+      var title = esc(ev.eventName || ev.title || ev.name || '熱門活動');
+      var img = safeUrl(ev.imageUrl || ev.bannerImageUrl || ev.productImage, '');
+      var url = safeUrl(ev.eventUrl || ev.url || ev.landingUrl, '');
+      html +=
+        '<div style="background:#fff;border:1px solid #e5e7eb;border-radius:10px;overflow:hidden;display:flex;flex-direction:column;">' +
+          (img ? '<img src="' + img + '" alt="' + title + '" loading="lazy" style="width:100%;aspect-ratio:1/1;object-fit:cover;display:block;" />' : '') +
+          '<div style="padding:10px;display:flex;flex-direction:column;flex:1;">' +
+            '<div style="font-size:13px;font-weight:600;color:#111827;margin-bottom:8px;">' + title + '</div>' +
+            '<div style="display:flex;flex-direction:column;gap:6px;margin-top:auto;">' +
+              (id ? '<button type="button" class="cg-ev-btn" data-id="' + esc(id) + '" data-title="' + title + '" style="width:100%;padding:7px 8px;background:#0f766e;color:#fff;border:none;border-radius:6px;font-size:12px;font-weight:600;cursor:pointer;">查看活動商品</button>' : '') +
+              (url && url !== '#' ? '<a href="' + url + '" target="_blank" rel="noopener noreferrer" style="display:block;text-align:center;background:#111827;color:#fff;padding:7px 8px;border-radius:6px;font-size:12px;font-weight:600;text-decoration:none;">前往活動頁面</a>' : '') +
+            '</div>' +
+          '</div>' +
+        '</div>';
+    }
+    grid.innerHTML = html;
+  }
+
+  function extractProducts(raw) {
+    if (!raw) return [];
+    if (Array.isArray(raw.data)) return raw.data;
+    if (raw.data && Array.isArray(raw.data.productData)) return raw.data.productData;
+    return [];
+  }
+
+  function callJsonp(params, onOk, failMsg) {
+    var cbName = 'cgJsonpCb_' + (++cbSeq) + '_' + Date.now();
+    var finished = false;
+    var script = document.createElement('script');
+
+    function cleanup() {
+      try { delete window[cbName]; } catch (e) { window[cbName] = undefined; }
+      if (script && script.parentNode) script.parentNode.removeChild(script);
+    }
+
+    var timer = setTimeout(function () {
+      if (finished) return;
+      finished = true;
+      cleanup();
+      setBusy(false, failMsg + '（逾時，可能被瀏覽器或 Blogger 擋住）');
+    }, 12000);
+
+    window[cbName] = function (payload) {
+      if (finished) return;
+      finished = true;
+      clearTimeout(timer);
+      cleanup();
+      setBusy(false);
+      if (!payload || !payload.ok) {
+        setStatus((payload && payload.error) || failMsg);
+        return;
+      }
+      onOk(payload.response || {});
+    };
+
+    var query = ['format=json', 'callback=' + encodeURIComponent(cbName)];
+    for (var k in params) {
+      if (Object.prototype.hasOwnProperty.call(params, k) && params[k] !== '' && params[k] !== undefined && params[k] !== null) {
+        query.push(encodeURIComponent(k) + '=' + encodeURIComponent(String(params[k])));
+      }
+    }
+
+    setBusy(true, '正在載入資料...');
+    script.src = gasExecUrl + '?' + query.join('&');
+    script.async = true;
+    script.onerror = function () {
+      if (finished) return;
+      finished = true;
+      clearTimeout(timer);
+      cleanup();
+      setBusy(false, failMsg + '（腳本載入失敗，請點上方「獨立視窗開啟完整版」）');
+    };
+    (document.body || document.documentElement).appendChild(script);
+  }
+
+  function loadGoldbox() {
+    var subEl = document.getElementById('cg-subid');
+    var subId = subEl ? subEl.value.trim() : '';
+    callJsonp({ type: 'goldbox', subId: subId }, function (raw) {
+      var list = extractProducts(raw);
+      renderProducts(list, '今日特價共 ' + list.length + ' 筆');
+    }, '無法載入今日特價');
+  }
+
+  function bindEvents() {
+    var form = document.getElementById('cg-search-form');
+    if (form) {
+      form.addEventListener('submit', function (e) {
+        e.preventDefault();
+        var q = (document.getElementById('cg-keyword').value || '').trim();
+        var subId = (document.getElementById('cg-subid').value || '').trim();
+        var limit = Number(document.getElementById('cg-limit').value) || 10;
+        if (!q) {
+          setStatus('請先輸入搜尋關鍵字');
+          return;
+        }
+        callJsonp({ q: q, limit: limit, subId: subId }, function (raw) {
+          var list = extractProducts(raw);
+          renderProducts(list, '「' + q + '」共 ' + list.length + ' 筆');
+        }, '搜尋失敗');
+      });
+    }
+
+    var goldBtn = document.getElementById('cg-goldbox-btn');
+    if (goldBtn) goldBtn.addEventListener('click', loadGoldbox);
+
+    var evBtn = document.getElementById('cg-events-btn');
+    if (evBtn) {
+      evBtn.addEventListener('click', function () {
+        callJsonp({ type: 'events' }, function (raw) {
+          var events = Array.isArray(raw.data) ? raw.data : (raw.data && Array.isArray(raw.data.events) ? raw.data.events : []);
+          renderEvents(events);
+        }, '熱門活動載入失敗');
+      });
+    }
+
+    var grid = document.getElementById('cg-grid');
+    if (grid) {
+      grid.addEventListener('click', function (e) {
+        var btn = e.target && e.target.closest ? e.target.closest('.cg-ev-btn') : null;
+        if (!btn) return;
+        var id = btn.getAttribute('data-id');
+        var title = btn.getAttribute('data-title') || '活動';
+        callJsonp({ type: 'event_products', eventId: id }, function (raw) {
+          var list = extractProducts(raw);
+          renderProducts(list, '活動「' + title + '」共 ' + list.length + ' 筆');
+        }, '活動商品載入失敗');
+      });
+    }
+
+    if (window.jQuery) {
+      window.jQuery(function () { loadGoldbox(); });
+    } else {
+      loadGoldbox();
+    }
+  }
+
+  bindEvents();
+})();
+</script>
